@@ -5387,6 +5387,38 @@ class HermesCLI(CLIAgentSetupMixin, CLICommandsMixin, CLIBillingMixin):
         self._tool_start_time = 0.0  # clear tool timer when switching to thinking
         self._invalidate()
 
+    def _on_interim_assistant(
+        self,
+        text: str,
+        *,
+        already_streamed: bool = False,
+    ) -> None:
+        """Render user-facing mid-turn commentary in CLI scrollback.
+
+        Codex Responses providers emit polished progress narration as
+        ``phase=commentary`` message items.  Gateway surfaces already bind an
+        interim-assistant callback for those items; the interactive CLI must do
+        the same or the narration is silently discarded before tool calls.
+        """
+        if already_streamed or not isinstance(text, str):
+            return
+        visible = text.strip()
+        if not visible:
+            return
+
+        # Commit any live response/reasoning chrome before writing a permanent
+        # scrollback entry from the agent worker thread.
+        if getattr(self, "_stream_box_opened", False):
+            self._flush_stream()
+            self._stream_box_opened = False
+        self._close_reasoning_box()
+
+        lines = visible.splitlines()
+        _cprint(f"\n  {_ACCENT}┊{_RST} 💬 {lines[0]}")
+        for line in lines[1:]:
+            _cprint(f"  {_ACCENT}┊{_RST}    {line}")
+        self._invalidate()
+
     def _on_notice(self, notice) -> None:
         """Queue an out-of-band AgentNotice for rendering at the next clean boundary.
 
@@ -15700,6 +15732,7 @@ def main(
                         # status lines).  The response is printed once below.
                         cli.agent.stream_delta_callback = None
                         cli.agent.tool_gen_callback = None
+                        cli.agent.interim_assistant_callback = None
                         try:
                             result = cli.agent.run_conversation(
                                 user_message=effective_query,

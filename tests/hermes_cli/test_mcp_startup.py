@@ -222,3 +222,42 @@ def test_init_agent_waits_for_mcp_discovery_before_agent_build(monkeypatch):
     monkeypatch.setattr(cli_mod, "AIAgent", _fake_agent)
 
     assert cli._init_agent() is True
+
+
+def test_init_agent_wires_interim_assistant_callback(monkeypatch):
+    captured = {}
+
+    cli = cli_mod.HermesCLI(compact=True)
+    cli._session_db = object()
+    cli._resumed = False
+    cli.conversation_history = []
+    cli._install_tool_callbacks = lambda: None
+    cli._ensure_tirith_security = lambda: None
+    cli._ensure_runtime_credentials = lambda: True
+
+    monkeypatch.setattr(mcp_startup, "wait_for_mcp_discovery", lambda: None)
+
+    def _fake_agent(*_args, **kwargs):
+        captured.update(kwargs)
+        return types.SimpleNamespace()
+
+    monkeypatch.setattr(cli_mod, "AIAgent", _fake_agent)
+
+    assert cli._init_agent() is True
+    assert captured["interim_assistant_callback"] == cli._on_interim_assistant
+
+
+def test_cli_renders_interim_assistant_commentary(monkeypatch):
+    rendered = []
+    cli = cli_mod.HermesCLI(compact=True)
+    cli._stream_box_opened = False
+    cli._reasoning_box_opened = False
+    cli._invalidate = lambda *args, **kwargs: None
+
+    monkeypatch.setattr(cli_mod, "_cprint", rendered.append)
+
+    cli._on_interim_assistant("我先检查配置。\n然后运行验证。")
+
+    visible = "\n".join(rendered)
+    assert "💬 我先检查配置。" in visible
+    assert "然后运行验证。" in visible
